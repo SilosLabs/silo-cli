@@ -102,7 +102,10 @@ describe("exit codes when a command fails", () => {
   });
 
   /** A temp HOME holding a real, valid config written through the config manager. */
-  async function homeWithConfig(workspace: (homeDir: string) => string): Promise<string> {
+  async function homeWithConfig(
+    workspace: (homeDir: string) => string,
+    mountSource?: string,
+  ): Promise<string> {
     const homeDir = mkdtempSync(join(tmpdir(), "silo-cli-home-"));
     mkdirSync(join(homeDir, "ws"));
     const write = `
@@ -112,6 +115,7 @@ describe("exit codes when a command fails", () => {
         version: "1",
         llm: { provider: "openai", apiKey: "sk-test-key", model: "gpt-4o" },
         sandbox: { image: "silo-sandbox:latest", containerName: "silo-agent",
+          hostMounts: ${JSON.stringify(mountSource ? [{ source: mountSource, target: "/host/data", mode: "ro" }] : [])},
           workspacePath: ${JSON.stringify(workspace(homeDir))}, cpuLimit: "1.0", memoryLimit: "1g", autoOpenLogs: false },
       }));`;
     await execa("node", ["--import", "tsx", "--input-type=module", "-e", write], {
@@ -171,6 +175,18 @@ describe("exit codes when a command fails", () => {
   it("doctor recognises an older bare-name workspace as an existing Docker volume", async () => {
     const result = await siloEnv(bareNameHome, { FAKE_DOCKER_VOLUME: "ws" }, "doctor");
     expect(result.stdout + result.stderr).toMatch(/Workspace "ws" is a Docker named volume/);
+  }, 30_000);
+
+  it("start refuses a missing saved host mount before checking the workspace", async () => {
+    // A missing workspace also stops start before any daemon work on older versions.
+    const dir = await homeWithConfig((h) => join(h, "missing-ws"), "~/missing-data");
+    try {
+      const result = await siloEnv(dir, {}, "start");
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`Host mount source does not exist: ${join(dir, "missing-data")}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 30_000);
 
   it("start refuses a bare-name workspace with no such volume instead of mounting a folder", async () => {

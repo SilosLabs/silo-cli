@@ -3,7 +3,7 @@ import chalk from "chalk";
 import { execa } from "execa";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { readConfig, patchConfig } from "../config/manager.js";
 import { startContainer } from "../docker/runner.js";
 import { SILO_NETWORK } from "../docker/templates.js";
@@ -11,6 +11,7 @@ import { ensureGatewaySidecar, needsGatewaySidecar } from "../docker/gateway.js"
 import { log, printBanner } from "../utils/logger.js";
 import {
   assertDockerAvailable,
+  dockerVolumeExists,
   isContainerRunning,
   containerExists,
 } from "../utils/system.js";
@@ -25,7 +26,7 @@ import {
 import type { FrameworkDefinition } from "../frameworks/registry.js";
 import type { HostMount, IntegrationConfig } from "../config/schema.js";
 import { applyPreset, getPreset } from "../policy/presets.js";
-import { expandHostPath } from "../utils/paths.js";
+import { expandHome, expandHostPath, isVolumeName } from "../utils/paths.js";
 import { resolveWorkspaceMount } from "../utils/workspace.js";
 
 interface StartOptions {
@@ -80,7 +81,7 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   let hostMounts: HostMount[];
   try {
-    hostMounts = resolveHostMounts(opts, config.sandbox.hostMounts ?? []);
+    hostMounts = await resolveHostMounts(opts, config.sandbox.hostMounts ?? []);
   } catch (err) {
     log.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -387,8 +388,31 @@ async function ensureEgressGateway(
   }
 }
 
-function resolveHostMounts(opts: StartOptions, configuredMounts: HostMount[]): HostMount[] {
-  const mounts = [...configuredMounts];
+export async function resolveHostMounts(
+  opts: Pick<StartOptions, "desktop" | "mount">,
+  configuredMounts: HostMount[],
+  volumeExists: (name: string) => Promise<boolean> = dockerVolumeExists,
+): Promise<HostMount[]> {
+  const mounts: HostMount[] = [];
+
+  for (const mount of configuredMounts) {
+    const { source } = mount;
+    // Older configs passed bare names straight to Docker. Keep the user's
+    // existing volume rather than switching to a folder under the current cwd.
+    if (isVolumeName(source) && (await volumeExists(source))) {
+      log.warn(`Host mount "${source}" is a Docker named volume. Keeping it at ${mount.target}.`);
+      mounts.push(mount);
+      continue;
+    }
+    const expanded = expandHome(source);
+    if (!isAbsolute(expanded)) {
+      throw new Error(
+        `Host mount source "${source}" in your config is relative. ` +
+        `Set an absolute path or a path starting with ~/ for ${mount.target}.`,
+      );
+    }
+    mounts.push({ ...mount, source: checkedHostPath(expanded) });
+  }
 
   if (opts.desktop) {
     const desktopPath = join(homedir(), "Desktop");
@@ -432,12 +456,16 @@ function parseHostMountSpec(spec: string): HostMount {
     );
   }
 
+  return { source: checkedHostPath(rawSource), target, mode };
+}
+
+function checkedHostPath(rawSource: string): string {
   const source = expandHostPath(rawSource);
   if (!existsSync(source)) {
     throw new Error(`Host mount source does not exist: ${source}`);
   }
 
-  return { source, target, mode };
+  return source;
 }
 
 export function ensureBrowserMemoryLimit(memoryLimit: string): {

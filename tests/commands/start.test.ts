@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import {
   ensureBrowserMemoryLimit,
   parseMemoryToMiB,
+  resolveHostMounts,
 } from "../../src/commands/start.js";
 
 describe("browser memory limits", () => {
@@ -26,5 +29,42 @@ describe("browser memory limits", () => {
       memoryLimit: "3g",
       bumped: false,
     });
+  });
+});
+
+describe("resolveHostMounts", () => {
+  const saved = { source: "~/.", target: "/host/data", mode: "ro" } as const;
+
+  it("expands saved paths without rewriting config and appends CLI mounts in order", async () => {
+    const inspect = vi.fn(async () => false);
+    const absolute = { source: process.cwd(), target: "/host/project", mode: "rw" } as const;
+    const mounts = await resolveHostMounts(
+      { mount: ["tests:/host/tests:ro"] }, [saved, absolute], inspect,
+    );
+    expect(mounts).toEqual([
+      { ...saved, source: homedir() },
+      absolute,
+      { source: resolve("tests"), target: "/host/tests", mode: "ro" },
+    ]);
+    expect(saved.source).toBe("~/.");
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing named volume with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const volume = { ...saved, source: "data" };
+      const mounts = await resolveHostMounts({}, [volume], async (name) => name === "data");
+      expect(mounts).toEqual([volume]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('"data" is a Docker named volume'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(["tests", "./tests"])("refuses a saved relative path %s even if it exists locally", async (source) => {
+    const inspect = vi.fn(async () => false);
+    await expect(resolveHostMounts({}, [{ ...saved, source }], inspect)).rejects.toThrow(/absolute path/);
+    expect(inspect).toHaveBeenCalledTimes(source === "tests" ? 1 : 0);
   });
 });
