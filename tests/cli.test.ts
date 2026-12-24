@@ -185,3 +185,45 @@ describe("exit codes when a command fails", () => {
     expect(result.exitCode).toBe(1);
   }, 30_000);
 });
+
+describe("filtered audit tails", () => {
+  function writeAudit(entries: object[]) {
+    const dir = join(home, ".silo");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "audit.jsonl"), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  }
+
+  it("finds a trace even when the newest audit entries are all unrelated", async () => {
+    const trace = { category: "trace", traceEvent: "agent_start" };
+    writeAudit([trace, ...Array(10).fill({ category: "llm_message" })]);
+
+    const result = await silo("traces", "--tail", "1", "--json");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(JSON.stringify(trace));
+  }, 30_000);
+
+  it("tails matching tool calls in order across both event formats", async () => {
+    const framework = { category: "trace", traceEvent: "tool_call", toolName: "search" };
+    const provider = { category: "tool_call", toolName: "read" };
+    writeAudit([
+      { category: "tool_call", toolName: "older" },
+      framework,
+      provider,
+      ...Array(10).fill({ category: "trace", traceEvent: "step" }),
+    ]);
+
+    const result = await silo("traces", "--event", "tool_call", "--tail", "2", "--json");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.split("\n").map((line) => JSON.parse(line))).toEqual([framework, provider]);
+  }, 30_000);
+
+  it("keeps matching logs in order when fewer than the requested count exist", async () => {
+    const first = { category: "egress", host: "first.example" };
+    const last = { category: "egress", host: "last.example" };
+    writeAudit([first, { category: "llm" }, last]);
+
+    const result = await silo("logs", "--category", "egress", "--tail", "5", "--json");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.split("\n").map((line) => JSON.parse(line))).toEqual([first, last]);
+  }, 30_000);
+});

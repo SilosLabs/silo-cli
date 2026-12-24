@@ -97,6 +97,8 @@ export interface AuditReadOptions {
   tail?: number;
   /** Filter by category */
   category?: AuditCategory;
+  /** Additional command-specific filter, applied before tail. */
+  filter?: (entry: AuditEntry) => boolean;
   /** Filter by verdict */
   verdict?: "allow" | "deny";
   /** Only entries after this date */
@@ -263,6 +265,7 @@ export async function readAuditLog(
   // Fast path: tail-only with no filters — parse from end
   const hasFilters =
     opts?.category !== undefined ||
+    opts?.filter !== undefined ||
     opts?.verdict !== undefined ||
     opts?.sessionId !== undefined ||
     opts?.since !== undefined ||
@@ -324,9 +327,14 @@ export async function readAuditLog(
     predicates.push((e) => matchLatency(e.latencyMs, lat));
   }
 
-  // Single pass: parse + filter
+  if (opts?.filter) predicates.push(opts.filter);
+
+  // For a filtered tail, scan backwards until we have enough matches.
+  // This avoids retaining the entire history for a small result.
+  const tail = opts?.tail ?? 0;
   const entries: AuditEntry[] = [];
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[tail > 0 ? lines.length - 1 - i : i]!;
     let entry: AuditEntry;
     try {
       entry = JSON.parse(line) as AuditEntry;
@@ -336,14 +344,10 @@ export async function readAuditLog(
 
     if (predicates.length > 0 && !predicates.every((p) => p(entry))) continue;
     entries.push(entry);
+    if (entries.length === tail) break;
   }
 
-  // Tail
-  if (opts?.tail !== undefined && opts.tail > 0) {
-    return entries.slice(-opts.tail);
-  }
-
-  return entries;
+  return tail > 0 ? entries.reverse() : entries;
 }
 
 // ---------------------------------------------------------------------------
