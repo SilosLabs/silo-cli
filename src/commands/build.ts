@@ -186,8 +186,7 @@ async function buildAllFrameworks(
   log.info(`Building images for ${chalk.cyan(String(frameworks.length))} frameworks…`);
   log.blank();
 
-  let succeeded = 0;
-  let failed = 0;
+  const failed: string[] = [];
 
   for (const fw of frameworks) {
     const imageTag = frameworkImageTag(fw.id, { browser: opts.browser });
@@ -209,17 +208,19 @@ async function buildAllFrameworks(
       ]);
 
       spinner.succeed(`${fw.icon}  ${fw.name} → ${chalk.dim(imageTag)}`);
-      succeeded++;
     } catch (err) {
       spinner.fail(`${fw.icon}  ${fw.name} failed: ${err instanceof Error ? err.message : String(err)}`);
-      failed++;
+      failed.push(fw.id);
     }
   }
 
   log.blank();
-  log.success(`Built ${succeeded}/${frameworks.length} framework images.`);
-  if (failed > 0) {
-    log.warn(`${failed} build(s) failed.`);
+  const summary = `Built ${frameworks.length - failed.length}/${frameworks.length} framework images.`;
+  if (failed.length > 0) {
+    log.error(`${summary} Failed frameworks: ${failed.join(", ")}.`);
+    process.exitCode = 1;
+  } else {
+    log.success(summary);
   }
   log.blank();
 }
