@@ -1,0 +1,20 @@
+# A reproducible review of SILO itself, with no framework-specific prerequisites.
+kind: Workspace
+name: silo-review
+git:
+  - repo: https://github.com/SilosLabs/silo-cli.git
+    ref: bfe63ce59654a46e1402ccabe3cbccf6f83dc3de
+    target: source
+files:
+  - path: AGENTS.md
+    content: |
+      Review the code in /workspace/source without editing it.
+      Write your findings to /workspace/review.md.
+      Cite a file and line for each finding.
+---
+kind: Agent
+name: reviewer
+workspace: silo-review
+resources:
+  cpus: 1
+  memory: 1g

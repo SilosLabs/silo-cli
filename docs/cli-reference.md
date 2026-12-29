@@ -94,6 +94,27 @@ With `--all-frameworks`, SILO attempts every build even if one fails. If any fai
 
 ---
 
+### `silo apply`
+
+Prepare [repeatable workspaces](workspaces.md) and start named agents from a trusted multi-document YAML manifest.
+
+```bash
+silo apply -f silo.yaml --dry-run
+silo apply -f silo.yaml --prepare-only
+silo apply -f silo.yaml
+cat silo.yaml | silo apply -f -
+```
+
+| Flag | Behavior |
+|---|---|
+| `-f, --file <path>` | Required. Read YAML from a file or `-` for stdin. |
+| `--dry-run` | Validate and preview without Git, Docker or workspace writes. |
+| `--prepare-only` | Prepare workspaces without launching agents. |
+
+Git setup runs on the host. Review the manifest and its public HTTPS sources before applying it. Reapplying a prepared workspace preserves edits.
+
+---
+
 ### `silo start`
 
 Launch the full sandbox stack: Docker bridge network → inference proxy daemon → sandbox container.
@@ -679,6 +700,7 @@ Skips steps that are already done (already onboarded, image already built, conta
 | `silo onboard [--force]` | Interactive setup wizard |
 | `silo doctor` | System diagnostics |
 | `silo build [--tag] [--no-cache] [--framework] [--all-frameworks] [--browser]` | Build the sandbox Docker image |
+| `silo apply -f <path> [--dry-run] [--prepare-only]` | Prepare workspaces and start named agents |
 | `silo start [--policy] [--rebuild] [--name] [--workspace] [--desktop] [--mount] [--framework] [--browser]` | Launch sandbox + proxy |
 | `silo stop [--name] [--all]` | Shut down the stack |
 | `silo connect [--shell] [--name]` | Shell into the sandbox |

@@ -30,6 +30,7 @@ SILO is a self-hosted security platform that sits **between your operating syste
 | Document | Description |
 |---|---|
 | [**Getting Started**](./getting-started.md) | Prerequisites, installation, and your first sandbox run |
+| [**Repeatable workspaces**](./workspaces.md) | Prepare repositories and guidance, then start named agents from YAML |
 | [**Running External Agents**](./sandbox-agents.md) | Run CrewAI, LangGraph, Aider, and custom agents in SILO |
 | [**Capability Profiles**](./capability-profiles.md) | Design note on `--desktop`, `--mount`, and sandboxed browser mode |
 
