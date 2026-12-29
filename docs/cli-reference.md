@@ -500,12 +500,13 @@ silo integrations templates
 View the unified audit trail — LLM calls, LLM request messages, tool calls, egress, blocked requests, framework traces.
 
 ```bash
-silo logs [--tail <n>] [--category <cat>] [--verdict <v>] [--since <duration>] [--framework <name>] [--agent <name>] [--follow] [--json]
+silo logs [--tail <n> | --all] [--category <cat>] [--verdict <v>] [--since <duration>] [--framework <name>] [--agent <name>] [--follow] [--json]
 ```
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `-n, --tail <count>` | positive integer | `20` | Number of entries to show |
+| `--all` | boolean | `false` | Show all matches in the active audit log. Cannot be combined with `--tail` or `--follow`. |
 | `-c, --category <cat>` | string | — | Filter: `llm`, `llm_message`, `egress`, `blocked`, `integration`, `tool_call`, or `trace` |
 | `-v, --verdict <v>` | string | — | Filter: `allow` or `deny` |
 | `-s, --since <duration>` | string | — | Time filter: `30m`, `2h`, `1d`, `1w` |
@@ -539,27 +540,29 @@ silo logs [--tail <n>] [--category <cat>] [--verdict <v>] [--since <duration>] [
 
 **Piping examples:**
 
+`--json` selects the output format. By default, only the last 20 matches are printed. Add `--all` to include all matches in the current `audit.jsonl`. Rotated files are separate.
+
 ```bash
 # Count blocked requests
-silo logs --json --verdict deny | wc -l
+silo logs --all --json --verdict deny | wc -l
 
 # List all unique hosts accessed
-silo logs --json | jq -r '.host' | sort -u
+silo logs --all --json | jq -r '.host' | sort -u
 
 # Export LLM latency data
-silo logs --json --category llm | jq '{time: .timestamp, latency: .latencyMs, model: .model}'
+silo logs --all --json --category llm | jq '{time: .timestamp, latency: .latencyMs, model: .model}'
 
 # Inspect individual request message previews
-silo logs --json --category llm_message | jq '{role: .messageRole, preview: .messagePreview}'
+silo logs --all --json --category llm_message | jq '{role: .messageRole, preview: .messagePreview}'
 
 # See all tool calls
-silo logs --json --category tool_call | jq '.toolName'
+silo logs --all --json --category tool_call | jq '.toolName'
 
 # All activity from a specific agent
-silo logs --framework crewai --agent Researcher
+silo logs --all --framework crewai --agent Researcher
 
-# Full audit export
-silo logs --json > audit-export.jsonl
+# Export the active audit log
+silo logs --all --json > audit-export.jsonl
 ```
 
 ---
@@ -685,7 +688,7 @@ Skips steps that are already done (already onboarded, image already built, conta
 | `silo run <task> [--max-turns N] [--name]` | Run an LLM agent task |
 | `silo list` / `silo ls` | List running agents |
 | `silo status` | Health dashboard |
-| `silo logs [--tail] [--category] [--verdict] [--since] [--framework] [--agent] [--follow] [--json]` | View unified audit trail |
+| `silo logs [--tail] [--all] [--category] [--verdict] [--since] [--framework] [--agent] [--follow] [--json]` | View unified audit trail |
 | `silo traces [--tail] [--framework] [--agent] [--since] [--json]` | View framework traces |
 | `silo frameworks list` | List available frameworks |
 | `silo frameworks info <id>` | Framework details |

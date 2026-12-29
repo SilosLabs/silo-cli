@@ -414,6 +414,8 @@ Press **Ctrl+C** to stop following.
 
 ### Raw JSON Output
 
+`--json` prints the last 20 matching records by default. For a complete export of the active `audit.jsonl`, use `--all --json`. This excludes rotated files such as `audit.1.jsonl`. Use `--all` on its own or with filters, without `--tail` or `--follow`.
+
 ```bash
 # Raw JSONL for piping
 silo logs --json
@@ -430,65 +432,64 @@ silo logs --json --category blocked
 
 ```bash
 # Which hosts were accessed?
-silo logs --json | jq -r '.host' | sort | uniq -c | sort -rn
+silo logs --all --json | jq -r '.host' | sort | uniq -c | sort -rn
 
 # Were any requests blocked?
 silo logs --verdict deny
 
 # How many LLM calls?
-silo logs --json --category llm | wc -l
+silo logs --all --json --category llm | wc -l
 
 # What tools did the agent use?
-silo logs --json --category tool_call | jq -r '.toolName' | sort | uniq -c | sort -rn
+silo logs --all --json --category tool_call | jq -r '.toolName' | sort | uniq -c | sort -rn
 
 # Which agents were active?
-silo logs --json --category trace | jq -r 'select(.agent) | .agent' | sort -u
+silo logs --all --json --category trace | jq -r 'select(.agent) | .agent' | sort -u
 ```
 
 ### Performance Analysis
 
 ```bash
 # Average LLM response latency
-silo logs --json --category llm | jq '.latencyMs' | awk '{sum+=$1; n++} END {print "Average: " sum/n "ms"}'
+silo logs --all --json --category llm | jq '.latencyMs' | awk '{sum+=$1; n++} END {print "Average: " sum/n "ms"}'
 
 # Slowest LLM calls
-silo logs --json --category llm | jq -r '[.timestamp, .latencyMs, .model] | @tsv' | sort -t$'\t' -k2 -rn | head -5
-```
+silo logs --all --json --category llm | jq -r '[.timestamp, .latencyMs, .model] | @tsv' | sort -t$'\t' -k2 -rn | head -5
 ```
 
 ### Security Forensics
 
 ```bash
 # All unique hosts the agent tried to reach
-silo logs --json | jq -r '.host' | sort -u
+silo logs --all --json | jq -r '.host' | sort -u
 
 # Timeline of blocked requests
-silo logs --json --verdict deny | jq -r '[.timestamp, .method, .host, .url] | @tsv'
+silo logs --all --json --verdict deny | jq -r '[.timestamp, .method, .host, .url] | @tsv'
 
 # Were any CONNECT tunnels blocked?
-silo logs --json | jq 'select(.method == "CONNECT")'
+silo logs --all --json | jq 'select(.method == "CONNECT")'
 
-# Export full audit for external analysis
-silo logs --json > full-audit-$(date +%Y%m%d).jsonl
+# Export the active audit log for external analysis
+silo logs --all --json > audit-$(date +%Y%m%d).jsonl
 
 # Which integration APIs did the agent call?
-silo logs --json --category integration | jq -r '.service' | sort | uniq -c | sort -rn
+silo logs --all --json --category integration | jq -r '.service' | sort | uniq -c | sort -rn
 
 # Integration API call timeline
-silo logs --json --category integration | jq -r '[.timestamp, .service, .method, .url, .statusCode] | @tsv'
+silo logs --all --json --category integration | jq -r '[.timestamp, .service, .method, .url, .statusCode] | @tsv'
 ```
 
 ### CSV Export
 
 ```bash
 # Export LLM calls as CSV
-silo logs --json --category llm | jq -r '[.timestamp, .model, .latencyMs, .statusCode] | @csv' > llm-calls.csv
+silo logs --all --json --category llm | jq -r '[.timestamp, .model, .latencyMs, .statusCode] | @csv' > llm-calls.csv
 
 # Export tool calls as CSV
-silo logs --json --category tool_call | jq -r '[.timestamp, .toolName, .framework, .agent] | @csv' > tool-calls.csv
+silo logs --all --json --category tool_call | jq -r '[.timestamp, .toolName, .framework, .agent] | @csv' > tool-calls.csv
 
 # Export all entries as CSV
-silo logs --json | jq -r '[.timestamp, .category, .verdict, .method, .host, .statusCode, .latencyMs] | @csv' > audit.csv
+silo logs --all --json | jq -r '[.timestamp, .category, .verdict, .method, .host, .statusCode, .latencyMs] | @csv' > audit.csv
 ```
 
 ---
@@ -524,7 +525,7 @@ Each proxy daemon start creates a new audit session with a unique UUID. This all
 silo status  # Shows in the Audit section
 
 # Filter by session
-silo logs --json | jq 'select(.sessionId == "a3f1b2c...")'
+silo logs --all --json | jq 'select(.sessionId == "a3f1b2c...")'
 ```
 
 ### Session Events

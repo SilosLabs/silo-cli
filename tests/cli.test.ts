@@ -248,6 +248,37 @@ describe("filtered audit tails", () => {
     expect(result.stdout).toBe("");
   }, 30_000);
 
+  it("exports the entire active audit file without including rotated files", async () => {
+    const records = Array.from({ length: 25 }, (_, i) => ({ category: "llm", messageIndex: i }));
+    writeAudit(records);
+    writeFileSync(join(home, ".silo", "audit.1.jsonl"), '{"category":"older"}\n');
+
+    const result = await silo("logs", "--all", "--json");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.split("\n").map((line) => JSON.parse(line))).toEqual(records);
+  }, 30_000);
+
+  it("exports all matching records in order while plain --json still tails 20", async () => {
+    const matches = Array.from({ length: 25 }, (_, i) => ({ category: "egress", host: `host-${i}` }));
+    writeAudit([...matches, { category: "llm" }]);
+    const args = ["logs", "--json", "--category", "egress"];
+
+    const recent = await silo(...args);
+    expect(recent.exitCode).toBe(0);
+    expect(recent.stdout.split("\n").map((line) => JSON.parse(line))).toEqual(matches.slice(-20));
+
+    const all = await silo(...args, "--all");
+    expect(all.exitCode).toBe(0);
+    expect(all.stdout.split("\n").map((line) => JSON.parse(line))).toEqual(matches);
+  }, 30_000);
+
+  it.each([["--tail", "2"], ["--follow"]])("rejects logs --all with %s", async (...args) => {
+    const result = await silo("logs", "--all", "--json", ...args);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("cannot be used with");
+    expect(result.stdout).toBe("");
+  }, 30_000);
+
   it("finds a trace even when the newest audit entries are all unrelated", async () => {
     const trace = { category: "trace", traceEvent: "agent_start" };
     writeAudit([trace, ...Array(10).fill({ category: "llm_message" })]);

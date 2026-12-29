@@ -1,4 +1,4 @@
-import { Command, CommanderError, InvalidArgumentError } from "commander";
+import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import { assertNodeVersion } from "./utils/system.js";
 import { VERSION } from "./version.js";
 import "./frameworks/definitions.js";
@@ -310,6 +310,7 @@ program
   .description(
     "View the unified audit trail: LLM calls, egress, tool calls, and framework traces.",
   )
+  .addOption(new Option("--all", "Show all matches in the active audit log").conflicts(["tail", "follow"]))
   .option("-n, --tail <count>", "Number of entries to show (positive integer)", parseTailCount, 20)
   .option("-c, --category <cat>", "Filter by category (llm, llm_message, egress, blocked, tool_call, trace, integration)")
   .option("-v, --verdict <verdict>", "Filter by verdict (allow, deny)")
@@ -325,6 +326,7 @@ program
   .action(
     async (opts: {
       tail: number;
+      all?: boolean;
       category?: string;
       verdict?: string;
       since?: string;
@@ -339,6 +341,7 @@ program
     }) => {
       await runLogs({
         tail: opts.tail,
+        all: opts.all,
         category: opts.category,
         verdict: opts.verdict,
         since: opts.since,

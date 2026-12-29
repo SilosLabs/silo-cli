@@ -29,6 +29,7 @@ import { log, section } from "../utils/logger.js";
 
 export interface LogsOptions {
   tail: number;
+  all?: boolean;
   category?: string;
   verdict?: string;
   since?: string;
@@ -191,7 +192,7 @@ export function printLogsTable(entries: AuditEntry[]): void {
 
 export async function runLogs(opts: LogsOptions): Promise<void> {
   const queryOptions = {
-    tail: opts.tail,
+    tail: opts.all ? undefined : opts.tail,
     category: opts.category as AuditCategory | undefined,
     verdict: opts.verdict as "allow" | "deny" | undefined,
     since: opts.since ? parseSince(opts.since) : undefined,

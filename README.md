@@ -267,7 +267,7 @@ silo logs --agent Researcher             # Just one agent
 silo logs --verdict deny --since 1h      # Blocked requests in the last hour
 silo logs --follow                       # Live tail (like tail -f)
 silo logs --follow --verdict deny        # Live tail only blocked requests
-silo logs --json | jq '.host' | sort -u  # All unique hosts accessed
+silo logs --all --json | jq '.host' | sort -u  # Unique hosts in the active log
 silo traces                              # Shortcut for trace view
 ```
 
