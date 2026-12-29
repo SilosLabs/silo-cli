@@ -122,7 +122,9 @@ silo start [--policy <file>] [--rebuild] [--name <agent>] [--workspace <path>] [
 7. Writes `proxy.running = true` to config
 8. Prints connection instructions
 
-Additional host mounts are intentionally opt-in. Agents can always read and write `/workspace`, but they cannot see host paths like Desktop unless you start the sandbox with `--desktop` or an explicit `--mount`.
+Additional host mounts are opt-in. Use `--desktop` or `--mount` for a single start, or save mounts in `sandbox.hostMounts` for every start.
+
+Saved sources must exist. Use an absolute path or a home-relative path such as `~/data`. Unlike a relative `--mount` argument, a saved path like `./data` has no fixed base directory, so `start` refuses it. If a saved bare name matches an existing Docker volume, `start` warns and keeps mounting that volume.
 
 Browser mode is also opt-in and requires a framework image built with `silo build --framework <name> --browser`. It keeps `/tmp` hardened, adds isolated browser tmpfs mounts, sets `/dev/shm` to `512m`, and raises the container memory limit to at least `2g` for that run.
 
