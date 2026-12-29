@@ -404,7 +404,9 @@ silo logs --follow --category llm
 silo logs --follow --json
 ```
 
-Live tail uses `fs.watch()` to monitor the audit log file for changes and prints new entries as they arrive. All existing filters (`--category`, `--verdict`, `--framework`, `--agent`) are applied to each new entry in real-time.
+Follow mode waits for the log to appear and checks for new records every 250 ms. It continues watching the active log path after rotation. The same filters apply to the initial results and new entries.
+
+With `--json`, stdout contains only JSONL records. The initial batch includes up to `--tail` matching records (20 by default), then every new match is printed. The follow notice goes to stderr.
 
 Press **Ctrl+C** to stop following.
 

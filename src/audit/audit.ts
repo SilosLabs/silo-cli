@@ -260,6 +260,11 @@ export async function readAuditLog(
     return [];
   }
 
+  return parseAuditLog(raw, opts);
+}
+
+/** Apply the same filters to a log snapshot or a batch of appended JSONL records. */
+export function parseAuditLog(raw: string, opts?: AuditReadOptions): AuditEntry[] {
   const lines = raw.trim().split("\n").filter(Boolean);
 
   // Fast path: tail-only with no filters — parse from end

@@ -15,13 +15,13 @@
  */
 import chalk from "chalk";
 import Table from "cli-table3";
-import { watch, statSync } from "node:fs";
+import { open, stat, type FileHandle } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   readAuditLog,
   auditLogPath,
-  matchQuery,
-  matchStatusCode,
-  matchLatency,
+  parseAuditLog,
+  type AuditReadOptions,
   type AuditCategory,
   type AuditEntry,
 } from "../audit/audit.js";
@@ -202,6 +202,10 @@ export async function runLogs(opts: LogsOptions): Promise<void> {
     latency: opts.latency,
   };
 
+  if (opts.follow && !opts.interactive) {
+    return followAuditLog(opts, queryOptions);
+  }
+
   const entries = await readAuditLog(queryOptions);
 
   // Interactive mode
@@ -211,7 +215,7 @@ export async function runLogs(opts: LogsOptions): Promise<void> {
     return;
   }
 
-  if (entries.length === 0) {
+  if (!opts.json && entries.length === 0) {
     log.info("No audit log entries found.");
     log.info(`Log file: ${chalk.dim(auditLogPath())}`);
     return;
@@ -230,11 +234,6 @@ export async function runLogs(opts: LogsOptions): Promise<void> {
   log.blank();
   log.info(`Log file: ${chalk.dim(auditLogPath())}`);
   log.blank();
-
-  // Follow mode — watch for new entries
-  if (opts.follow) {
-    await followAuditLog(opts, entries);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -316,96 +315,88 @@ function parseSince(duration: string): Date {
 // ---------------------------------------------------------------------------
 
 /**
- * Watch the audit log file and print new entries as they arrive.
- * Runs indefinitely until the user presses Ctrl+C.
+ * Read complete records from the same file handle we stat. Keep the offset at
+ * the last newline so an unfinished record (even a split UTF-8 character) is
+ * read in full next time. A replacement file starts at byte zero.
  */
-async function followAuditLog(opts: LogsOptions, initialEntries: AuditEntry[]): Promise<void> {
-  const logFile = auditLogPath();
-  let lastSize = 0;
-  const entries = [...initialEntries];
+function auditReader(path: string) {
+  let file: FileHandle | undefined;
+  let offset = 0;
 
-  try {
-    lastSize = statSync(logFile).size;
-  } catch {
-    // File may not exist yet
+  async function drain(handle: FileHandle): Promise<string> {
+    const { size } = await handle.stat();
+    if (size < offset) offset = 0;
+    if (size === offset) return "";
+
+    const buffer = Buffer.alloc(size - offset);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, offset + length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    const end = buffer.subarray(0, length).lastIndexOf(0x0a) + 1;
+    offset += end;
+    return buffer.toString("utf8", 0, end);
   }
 
-  log.info(`Following ${chalk.dim(logFile)} (Ctrl+C to stop)…`);
-  log.blank();
-
-  const watcher = watch(logFile, async () => {
+  async function read(): Promise<string> {
+    let previous = "";
     try {
-      const currentSize = statSync(logFile).size;
-      if (currentSize <= lastSize) {
-        lastSize = currentSize;
-        return;
+      if (file && (await stat(path)).ino !== (await file.stat()).ino) {
+        // Rotation can happen between polls. Drain the old file before switching.
+        previous = await drain(file);
+        await file.close();
+        file = undefined;
+        offset = 0;
       }
-
-      // Read only the new bytes
-      const fd = await import("node:fs").then((fs) =>
-        fs.promises.open(logFile, "r"),
-      );
-      const buf = Buffer.alloc(currentSize - lastSize);
-      await fd.read(buf, 0, buf.length, lastSize);
-      await fd.close();
-      lastSize = currentSize;
-
-      const newLines = buf
-        .toString("utf8")
-        .split("\n")
-        .filter((l) => l.trim());
-
-      let hasNewValidEntries = false;
-      for (const line of newLines) {
-        try {
-          const entry = JSON.parse(line) as AuditEntry;
-
-          // Apply filters
-          if (opts.category && entry.category !== opts.category) continue;
-          if (opts.verdict && entry.verdict !== opts.verdict) continue;
-          if (opts.framework && entry.framework !== opts.framework) continue;
-          if (opts.agent && entry.agent !== opts.agent) continue;
-          if (opts.query && !matchQuery(entry, opts.query)) continue;
-          if (opts.status && !matchStatusCode(entry.statusCode, opts.status)) continue;
-          if (opts.latency && !matchLatency(entry.latencyMs, opts.latency)) continue;
-          if (entry.method === "INTERNAL") continue;
-
-          if (opts.json) {
-            console.log(JSON.stringify(entry));
-          } else {
-            entries.push(entry);
-            hasNewValidEntries = true;
-          }
-        } catch {
-          // Skip malformed lines
-        }
-      }
-
-      if (hasNewValidEntries && !opts.json) {
-        // Enforce tail size limit
-        if (entries.length > opts.tail) {
-          entries.splice(0, entries.length - opts.tail);
-        }
-
-        console.clear();
-        printLogsTable(entries);
-        log.blank();
-        log.info(`Log file: ${chalk.dim(logFile)}`);
-        log.info(`Following ${chalk.dim(logFile)} (Ctrl+C to stop)…`);
-        log.blank();
-      }
-    } catch {
-      // Non-fatal — file may be rotating
+      file ??= await open(path, "r");
+    } catch (err) {
+      // The first write may still be pending, or rotation is between rename and create.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
-  });
+    return previous + (file ? await drain(file) : "");
+  }
 
-  // Keep running until Ctrl+C
-  await new Promise<void>((resolve) => {
-    process.on("SIGINT", () => {
-      watcher.close();
-      log.blank();
-      log.info("Stopped following audit log.");
-      resolve();
-    });
-  });
+  return { read, close: () => file?.close() };
+}
+
+async function followAuditLog(opts: LogsOptions, query: AuditReadOptions): Promise<void> {
+  const path = auditLogPath();
+  const reader = auditReader(path);
+  const liveQuery: AuditReadOptions = {
+    ...query,
+    tail: undefined,
+    filter: opts.json ? undefined : (entry) => entry.method !== "INTERNAL",
+  };
+  const following = `Following ${chalk.dim(path)} (Ctrl+C to stop)…`;
+  let entries: AuditEntry[] = [];
+  let initial = true;
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  process.once("SIGINT", stop);
+
+  try {
+    // Poll the path serially so creation and rotation work without overlapping reads.
+    while (!stopped) {
+      const raw = await reader.read();
+      const batch = raw ? parseAuditLog(raw, initial ? query : liveQuery) : [];
+      if (opts.json) {
+        for (const entry of batch) console.log(JSON.stringify(entry));
+        if (initial) console.error(following);
+      } else if (initial || batch.length) {
+        entries = entries.concat(batch).slice(-opts.tail);
+        if (!initial) console.clear();
+        if (entries.length) printLogsTable(entries);
+        log.info(following);
+        log.blank();
+      }
+      initial = false;
+      await delay(250);
+    }
+  } finally {
+    process.off("SIGINT", stop);
+    await reader.close();
+  }
+  if (!opts.json) log.info("Stopped following audit log.");
 }
