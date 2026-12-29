@@ -90,6 +90,8 @@ Browser-capable framework images additionally bake Chromium into the read-only i
 
 Use `silo build --all-frameworks --browser` to build browser-capable variants for every supported framework.
 
+With `--all-frameworks`, SILO attempts every build even if one fails. If any fail, the command lists their framework IDs and exits with status 1. Retry an individual build with `silo build --framework <id>`, adding `--browser` for a browser image.
+
 ---
 
 ### `silo start`

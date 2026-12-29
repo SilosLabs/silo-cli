@@ -58,13 +58,17 @@ describe("CLI exit codes", () => {
 // ---------------------------------------------------------------------------
 // Commands that fail must exit non-zero, so scripts and CI can rely on them.
 // A fake `docker` on PATH stands in for the daemon. FAKE_DOCKER_FAIL picks what
-// fails: "all", "rmi", or "rm:<container>".
+// fails: "all", "rmi", "rm:<container>", "build", or "build:<image>".
 // ---------------------------------------------------------------------------
 
 const FAKE_DOCKER = `#!/bin/sh
 [ "$FAKE_DOCKER_FAIL" = "all" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
 case "$1" in
   info|version|stop) exit 0 ;;
+  build)
+    [ "$FAKE_DOCKER_FAIL" = "build" ] && exit 1
+    for a in "$@"; do [ "build:$a" = "$FAKE_DOCKER_FAIL" ] && exit 1; done
+    exit 0 ;;
   ps) printf 'silo-a\\nsilo-b\\n'; exit 0 ;;
   rm) for a in "$@"; do [ "rm:$a" = "$FAKE_DOCKER_FAIL" ] && { echo "Error: could not remove $a" >&2; exit 1; }; done; exit 0 ;;
   rmi) [ "$FAKE_DOCKER_FAIL" = "rmi" ] && { echo "Error: No such image" >&2; exit 1; }; exit 0 ;;
@@ -136,6 +140,26 @@ describe("exit codes when a command fails", () => {
       reject: false,
     });
   }
+
+  it("build --all-frameworks finishes the batch but exits 1 if one image fails", async () => {
+    const result = await siloWith(home, "build:silo-sandbox-crewai:latest", "build", "--all-frameworks");
+    const output = result.stdout + result.stderr;
+    expect(output).toContain("silo-sandbox-langgraph:latest");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Failed frameworks: crewai");
+  }, 30_000);
+
+  it("build --all-frameworks --browser exits 1 if every build fails", async () => {
+    const result = await siloWith(home, "build", "build", "--all-frameworks", "--browser");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/Built 0\/\d+ framework images/);
+  }, 30_000);
+
+  it("build --all-frameworks exits 0 if every build succeeds", async () => {
+    const result = await siloWith(home, "", "build", "--all-frameworks");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toMatch(/Built ([1-9]\d*)\/\1 framework images/);
+  }, 30_000);
 
   it("doctor exits 1 when a check fails", async () => {
     const result = await siloWith(home, "all", "doctor");
