@@ -61,7 +61,7 @@ interface FrameworkRuntimeMeta {
  * --cpus / --memory           Resource throttles
  */
 export function buildRunFlags(
-  sandbox: SandboxConfig,
+  sandbox: SandboxConfig & { applyId?: string },
   proxy: ProxyConfig,
   integrations?: IntegrationConfig[],
   frameworkMeta?: FrameworkRuntimeMeta,
@@ -74,6 +74,7 @@ export function buildRunFlags(
     "--name", sandbox.containerName,
     "--detach",
     "--label", "managed-by=silo",
+    ...(sandbox.applyId ? ["--label", `silo.apply=${sandbox.applyId}`] : []),
 
     // ── Resource limits ───────────────────────────────────────────────────
     "--cpus", sandbox.cpuLimit,

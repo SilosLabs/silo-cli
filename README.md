@@ -152,6 +152,18 @@ silo quickstart --framework crewai    # Build CrewAI image, start, connect
 
 ## 🧩 Capabilities
 
+### Repeatable workspaces
+
+Share a YAML file that pins repositories, seeds project instructions and starts named agents. Reapplying it preserves local edits. Try the [review example](docs/examples/review.yaml) after onboarding and building the base image.
+
+```bash
+silo apply -f docs/examples/review.yaml --dry-run
+silo apply -f docs/examples/review.yaml
+silo connect --name reviewer
+```
+
+See [Repeatable workspaces](docs/workspaces.md) for Git setup, resource limits and shared checkouts.
+
 ### 🤖 Native Agent Runner
 
 Run tasks directly from the CLI. SILO orchestrates the full LLM tool-calling loop — sending prompts, executing tools inside the sandbox, feeding results back, and repeating until done. All LLM calls are routed through the inference proxy for unified audit logging.

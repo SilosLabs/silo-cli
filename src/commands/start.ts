@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { readConfig, patchConfig } from "../config/manager.js";
-import { startContainer } from "../docker/runner.js";
+import { inspectContainer, startContainer } from "../docker/runner.js";
 import { SILO_NETWORK } from "../docker/templates.js";
 import { ensureGatewaySidecar, needsGatewaySidecar } from "../docker/gateway.js";
 import { log, printBanner } from "../utils/logger.js";
@@ -40,12 +40,14 @@ interface StartOptions {
   mount?: string[];
   framework?: string;
   logs?: boolean;
+  /** Only set by apply. Never inherit unrelated host mounts or replace containers. */
+  manifest?: { id: string; cpus?: number; memory?: string };
 }
 
 const BROWSER_MIN_MEMORY_LIMIT = "2g";
 
 export async function runStart(opts: StartOptions): Promise<void> {
-  printBanner();
+  if (!opts.manifest) printBanner();
 
   const config = readConfig();
   if (!config) {
@@ -82,7 +84,7 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   let hostMounts: HostMount[];
   try {
-    hostMounts = await resolveHostMounts(opts, config.sandbox.hostMounts ?? []);
+    hostMounts = await resolveHostMounts(opts, opts.manifest ? [] : config.sandbox.hostMounts ?? []);
   } catch (err) {
     log.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -100,6 +102,15 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   // ── Guard: already running ───────────────────────────────────────────────
   if (await isContainerRunning(containerName)) {
+    if (opts.manifest) {
+      const existing = await inspectContainer(containerName);
+      const runtime = existing.Config as { Labels?: Record<string, string> } | undefined;
+      if (runtime?.Labels?.["silo.apply"] !== opts.manifest.id) {
+        throw new Error(`Container "${containerName}" is already running with a different definition. Choose another agent name or stop it first.`);
+      }
+      log.info(`Sandbox "${containerName}" is already running with this definition.`);
+      return;
+    }
     log.warn(`Sandbox "${containerName}" is already running.`);
     log.info(`Run ${chalk.cyan("silo connect")} to open a shell inside it.`);
     return;
@@ -107,6 +118,9 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   // ── Remove stale stopped container ──────────────────────────────────────
   if (await containerExists(containerName)) {
+    if (opts.manifest) {
+      throw new Error(`Container "${containerName}" already exists. Remove it explicitly or choose another agent name.`);
+    }
     const cleanSpinner = ora(`Removing stale container "${containerName}"…`).start();
     try {
       await execa("docker", ["rm", "--force", containerName]);
@@ -142,9 +156,10 @@ export async function runStart(opts: StartOptions): Promise<void> {
     }
   }
 
+  const memoryLimit = opts.manifest?.memory ?? config.sandbox.memoryLimit;
   const browserMemory = opts.browser
-    ? ensureBrowserMemoryLimit(config.sandbox.memoryLimit)
-    : { memoryLimit: config.sandbox.memoryLimit, bumped: false };
+    ? ensureBrowserMemoryLimit(memoryLimit)
+    : { memoryLimit, bumped: false };
 
   // ── Apply overrides ──────────────────────────────────────────────────────
   const effectiveSandbox = {
@@ -152,17 +167,19 @@ export async function runStart(opts: StartOptions): Promise<void> {
     containerName,
     image,
     memoryLimit: browserMemory.memoryLimit,
+    cpuLimit: opts.manifest?.cpus?.toString() ?? config.sandbox.cpuLimit,
+    applyId: opts.manifest?.id,
     // Becomes `-v <source>:/workspace`: an absolute host folder, or an existing
     // named volume from an older config (see resolveWorkspaceMount).
     workspacePath: workspace.source,
     ...(opts.policy ? { policyFile: opts.policy } : {}),
-    ...(hostMounts.length > 0 ? { hostMounts } : {}),
+    hostMounts,
     ...(framework ? { activeFramework: framework.id } : {}),
   };
   const effectiveConfig = { ...config, sandbox: effectiveSandbox };
 
-  // ── Auto-apply framework policies ───────────────────────────────────────
-  if (framework) {
+  // Applied manifests use the existing host policy without changing shared rules.
+  if (framework && !opts.manifest) {
     log.info(`${framework.icon}  Framework: ${chalk.cyan(framework.name)}`);
 
     for (const presetName of framework.requiredPolicies) {
@@ -191,7 +208,7 @@ export async function runStart(opts: StartOptions): Promise<void> {
   log.info(`Workspace: ${chalk.dim(effectiveSandbox.workspacePath)}${workspace.volume ? chalk.dim(" (Docker volume)") : ""}`);
   if (opts.browser) {
     log.info(`Browser:   ${chalk.dim("enabled (Chromium inside sandbox)")}`);
-    log.info(`Memory:    ${chalk.dim(effectiveSandbox.memoryLimit)}${browserMemory.bumped ? chalk.dim(` (auto-raised for browser mode from ${config.sandbox.memoryLimit})`) : ""}`);
+    log.info(`Memory:    ${chalk.dim(effectiveSandbox.memoryLimit)}${browserMemory.bumped ? chalk.dim(` (auto-raised for browser mode from ${memoryLimit})`) : ""}`);
   }
   if (hostMounts.length > 0) {
     log.warn("Host mounts expose local files to the sandboxed agent. Only mount paths you are comfortable sharing.");
@@ -234,12 +251,14 @@ export async function runStart(opts: StartOptions): Promise<void> {
     // Persist proxy.running=true and active framework
     patchConfig({
       proxy: { port: config.proxy.port, running: true, autoOpenLogs: config.proxy.autoOpenLogs },
-      sandbox: { activeFramework: framework?.id },
+      ...(!opts.manifest ? { sandbox: { activeFramework: framework?.id } } : {}),
     });
 
     log.blank();
     log.success(`Agent sandbox "${containerName}" is running.`);
     log.blank();
+
+    if (opts.manifest) return;
 
     if (opts.logs !== false && config.proxy.autoOpenLogs !== false) {
       const { spawnLogsTerminal } = await import("../utils/terminal.js");

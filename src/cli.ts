@@ -4,6 +4,7 @@ import { VERSION } from "./version.js";
 import "./frameworks/definitions.js";
 import { loadCustomFrameworks } from "./frameworks/custom.js";
 import { runOnboard } from "./commands/onboard.js";
+import { runApply } from "./commands/apply.js";
 import { runStart } from "./commands/start.js";
 import { runStop } from "./commands/stop.js";
 import { runConnect } from "./commands/connect.js";
@@ -115,6 +116,15 @@ program
   .action(async (opts: { tag?: string; cache: boolean; framework?: string; allFrameworks: boolean; browser: boolean }) => {
     await runBuild(opts);
   });
+
+// ── apply ──────────────────────────────────────────────────────────────────
+program
+  .command("apply")
+  .description("Prepare workspaces and start named agents from a trusted YAML manifest.")
+  .requiredOption("-f, --file <path>", "Manifest path or - for standard input")
+  .option("--dry-run", "Validate and preview without cloning, writing or starting agents")
+  .option("--prepare-only", "Prepare workspaces without starting agents")
+  .action(runApply);
 
 // ── start ──────────────────────────────────────────────────────────────────
 program
