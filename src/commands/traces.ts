@@ -27,30 +27,17 @@ export interface TracesOptions {
 }
 
 export async function runTraces(opts: TracesOptions): Promise<void> {
-  // Read both trace and tool_call categories from the unified log
-  const allEntries = await readAuditLog({
-    tail: opts.tail * 3, // over-fetch since we filter further
+  const entries = await readAuditLog({
+    tail: opts.tail,
     since: opts.since ? parseSince(opts.since) : undefined,
     framework: opts.framework,
     agent: opts.agent,
+    filter: (entry) => {
+      if (entry.category !== "trace" && entry.category !== "tool_call") return false;
+      return !opts.event || entry.traceEvent === opts.event ||
+        (opts.event === "tool_call" && entry.category === "tool_call");
+    },
   });
-
-  // Filter to trace + tool_call categories only
-  let entries = allEntries.filter(
-    (e) => e.category === "trace" || e.category === "tool_call",
-  );
-
-  // Further filter by trace event type if specified
-  if (opts.event) {
-    entries = entries.filter(
-      (e) => e.traceEvent === opts.event || (opts.event === "tool_call" && e.category === "tool_call"),
-    );
-  }
-
-  // Apply tail
-  if (opts.tail > 0) {
-    entries = entries.slice(-opts.tail);
-  }
 
   if (entries.length === 0) {
     log.info("No trace entries found.");
