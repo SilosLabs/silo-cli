@@ -449,10 +449,12 @@ async function callOpenAIViaProxy(
         },
       },
       (res: IncomingMessage) => {
+        // Decode across HTTP chunks so a split UTF-8 character stays intact.
+        res.setEncoding("utf8");
         if (!stream) {
           let responseBody = "";
-          res.on("data", (chunk: Buffer) => {
-            responseBody += chunk.toString();
+          res.on("data", (chunk: string) => {
+            responseBody += chunk;
           });
           res.on("end", () => {
             try {
@@ -492,9 +494,9 @@ async function callOpenAIViaProxy(
           let buffer = "";
           let apiErrorMessage: string | null = null;
 
-          res.on("data", (chunk: Buffer) => {
-            responseBody += chunk.toString();
-            buffer += chunk.toString("utf8");
+          res.on("data", (chunk: string) => {
+            responseBody += chunk;
+            buffer += chunk;
 
             let boundary = buffer.indexOf("\n");
             while (boundary !== -1) {
@@ -683,10 +685,12 @@ async function callAnthropicViaProxy(
         },
       },
       (res: IncomingMessage) => {
+        // Decode across HTTP chunks so a split UTF-8 character stays intact.
+        res.setEncoding("utf8");
         if (!stream) {
           let responseBody = "";
-          res.on("data", (chunk: Buffer) => {
-            responseBody += chunk.toString();
+          res.on("data", (chunk: string) => {
+            responseBody += chunk;
           });
           res.on("end", () => {
             try {
@@ -741,9 +745,9 @@ async function callAnthropicViaProxy(
           let buffer = "";
           let apiErrorMessage: string | null = null;
 
-          res.on("data", (chunk: Buffer) => {
-            responseBody += chunk.toString();
-            buffer += chunk.toString("utf8");
+          res.on("data", (chunk: string) => {
+            responseBody += chunk;
+            buffer += chunk;
 
             let boundary = buffer.indexOf("\n");
             while (boundary !== -1) {
