@@ -251,6 +251,8 @@ silo run <task> [--max-turns <n>] [--name <agent>] [--policy <file>] [--no-strea
 4. Feeds results back to the LLM as tool call responses
 5. Loops until the LLM produces a final text response (no tool calls) or `--max-turns` is reached
 
+If the model request fails or the reply contains neither text nor tool calls, `silo run` stops with exit status 1. The turn-limit warning appears only when the agent uses all its turns.
+
 **Tool definitions:**
 
 The agent has access to three tools:
