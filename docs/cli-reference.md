@@ -501,7 +501,7 @@ silo logs [--tail <n>] [--category <cat>] [--verdict <v>] [--since <duration>] [
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-n, --tail <count>` | integer | `20` | Number of entries to show |
+| `-n, --tail <count>` | positive integer | `20` | Number of entries to show |
 | `-c, --category <cat>` | string | — | Filter: `llm`, `llm_message`, `egress`, `blocked`, `integration`, `tool_call`, or `trace` |
 | `-v, --verdict <v>` | string | — | Filter: `allow` or `deny` |
 | `-s, --since <duration>` | string | — | Time filter: `30m`, `2h`, `1d`, `1w` |
@@ -562,7 +562,7 @@ silo logs --json > audit-export.jsonl
 
 ### `silo traces`
 
-Convenience alias for viewing framework trace events.
+View the last 30 matching framework trace events by default. Use `-n` or `--tail` with a positive integer to change the count.
 
 ```bash
 silo traces [--tail <n>] [--framework <name>] [--agent <name>] [--since <duration>] [--json]

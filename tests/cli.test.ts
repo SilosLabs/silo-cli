@@ -209,6 +209,21 @@ describe("filtered audit tails", () => {
     writeFileSync(join(dir, "audit.jsonl"), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
   }
 
+  it.each([
+    ["logs", "0"],
+    ["traces", "-1"],
+    ["logs", "abc"],
+    ["traces", "1.5"],
+    ["logs", "2junk"],
+    ["traces", "9007199254740992"],
+  ])("rejects %s --tail %s without printing audit data", async (command, count) => {
+    writeAudit([{ category: "trace", traceEvent: "step" }]);
+    const result = await silo(command, "--tail", count, "--json");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/--tail.*positive integer/);
+    expect(result.stdout).toBe("");
+  }, 30_000);
+
   it("finds a trace even when the newest audit entries are all unrelated", async () => {
     const trace = { category: "trace", traceEvent: "agent_start" };
     writeAudit([trace, ...Array(10).fill({ category: "llm_message" })]);

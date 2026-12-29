@@ -1,4 +1,4 @@
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 import { assertNodeVersion } from "./utils/system.js";
 import { VERSION } from "./version.js";
 import "./frameworks/definitions.js";
@@ -51,6 +51,14 @@ const program = new Command();
 
 function collectOption(value: string, previous: string[]): string[] {
   return [...previous, value];
+}
+
+function parseTailCount(value: string): number {
+  const count = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(count) || count < 1) {
+    throw new InvalidArgumentError("Expected a positive integer.");
+  }
+  return count;
 }
 
 program
@@ -302,7 +310,7 @@ program
   .description(
     "View the unified audit trail: LLM calls, egress, tool calls, and framework traces.",
   )
-  .option("-n, --tail <count>", "Number of entries to show", "20")
+  .option("-n, --tail <count>", "Number of entries to show (positive integer)", parseTailCount, 20)
   .option("-c, --category <cat>", "Filter by category (llm, llm_message, egress, blocked, tool_call, trace, integration)")
   .option("-v, --verdict <verdict>", "Filter by verdict (allow, deny)")
   .option("-s, --since <duration>", "Show entries since (e.g. 30m, 2h, 1d)")
@@ -316,7 +324,7 @@ program
   .option("--latency <min-max>", "Filter by latency range in ms (e.g., 100-500, 1000+)")
   .action(
     async (opts: {
-      tail: string;
+      tail: number;
       category?: string;
       verdict?: string;
       since?: string;
@@ -330,7 +338,7 @@ program
       latency?: string;
     }) => {
       await runLogs({
-        tail: parseInt(opts.tail, 10),
+        tail: opts.tail,
         category: opts.category,
         verdict: opts.verdict,
         since: opts.since,
@@ -352,7 +360,7 @@ program
   .description(
     "View framework-level trace events (agent lifecycle, tool calls, delegations).",
   )
-  .option("-n, --tail <count>", "Number of entries to show", "30")
+  .option("-n, --tail <count>", "Number of entries to show (positive integer)", parseTailCount, 30)
   .option("-f, --framework <id>", "Filter by framework (e.g. crewai, langgraph)")
   .option("-e, --event <type>", "Filter by event (tool_call, agent_start, node_enter, etc.)")
   .option("-a, --agent <name>", "Filter by agent/node name")
@@ -360,7 +368,7 @@ program
   .option("--json", "Output raw JSONL for piping", false)
   .action(
     async (opts: {
-      tail: string;
+      tail: number;
       framework?: string;
       event?: string;
       agent?: string;
@@ -368,7 +376,7 @@ program
       json: boolean;
     }) => {
       await runTraces({
-        tail: parseInt(opts.tail, 10),
+        tail: opts.tail,
         framework: opts.framework,
         event: opts.event,
         agent: opts.agent,
