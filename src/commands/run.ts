@@ -208,9 +208,11 @@ export async function runAgent(task: string, opts: RunOptions): Promise<void> {
       // Call the LLM via the inference proxy
       const response = await callLlm(messages, config.llm, config.proxy.port, opts.stream);
 
-      if (!response) {
-        log.error("LLM returned an empty response.");
-        break;
+      const hasText = typeof response?.content === "string" && response.content.trim().length > 0;
+      if (!response || (!hasText && !response.tool_calls?.length)) {
+        log.error("Agent stopped without a usable LLM response.");
+        process.exitCode = 1;
+        return;
       }
 
       messages.push(response);
@@ -460,8 +462,8 @@ async function callOpenAIViaProxy(
                 usage?: { prompt_tokens?: number; completion_tokens?: number };
               };
 
-              if (json.error) {
-                log.error(`LLM API error: ${json.error.message}`);
+              if (json.error || (res.statusCode ?? 200) >= 400) {
+                log.error(`LLM API error: ${json.error?.message ?? `HTTP ${res.statusCode}`}`);
                 resolve(null);
                 return;
               }
@@ -695,8 +697,8 @@ async function callAnthropicViaProxy(
                 usage?: { input_tokens?: number; output_tokens?: number };
               };
 
-              if (json.error) {
-                log.error(`Anthropic API error: ${json.error.message}`);
+              if (json.error || (res.statusCode ?? 200) >= 400) {
+                log.error(`Anthropic API error: ${json.error?.message ?? `HTTP ${res.statusCode}`}`);
                 resolve(null);
                 return;
               }
